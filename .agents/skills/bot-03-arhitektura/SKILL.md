@@ -1,6 +1,6 @@
 ---
 name: bot-03-arhitektura
-description: "Этап Б03 чат-бота — минимально достаточная архитектура и стек (Python, aiogram 3 / vkbottle / MAX Bot API, SQLite или PostgreSQL+Redis), схема БД с user_consents, российский VPS, итоговый bot-arch.md. Используй, когда Николай пишет «Б03», «архитектура бота», «стек бота», «bot-arch»."
+description: Этап Б03 чат-бота — минимально достаточная архитектура и стек (Python, aiogram 3 / vkbottle / MAX Bot API, SQLite или PostgreSQL+Redis), схема БД с user_consents, российский VPS, итоговый bot-arch.md. Используй, когда Николай пишет «Б03», «архитектура бота», «стек бота», «bot-arch».
 ---
 
 > Исходная версия этого этапа из навигатора лежит в [references/navigator.md](references/navigator.md). Правила из обоих файлов действуют вместе; при расхождении применяй более строгое.

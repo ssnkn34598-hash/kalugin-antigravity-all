@@ -1,6 +1,10 @@
 ---
 name: web-quality-audit
-description: "Run an evidence-led web quality audit covering performance, accessibility, SEO, best practices, and agentic browsing. Use when asked to \"audit my site\", \"review web quality\", \"run lighthouse audit\", \"check page quality\", or \"optimize my website\"."
+description: Run an evidence-led web quality audit covering performance, accessibility, SEO, best practices, and agentic browsing. Use when asked to "audit my site", "review web quality", "run lighthouse audit", "check page quality", or "optimize my website".
+license: MIT
+metadata:
+  author: web-quality-skills
+  version: "2.0"
 ---
 
 # Web quality audit

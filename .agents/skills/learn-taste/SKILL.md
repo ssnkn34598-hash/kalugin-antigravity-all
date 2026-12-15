@@ -1,6 +1,7 @@
 ---
 name: learn-taste
-description: "Turn a session's design corrections into rules, with their why, in DESIGN.md, a project skill, or a lint check."
+description: Turn a session's design corrections into rules, with their why, in DESIGN.md, a project skill, or a lint check.
+disable-model-invocation: true
 ---
 
 # Learning Taste

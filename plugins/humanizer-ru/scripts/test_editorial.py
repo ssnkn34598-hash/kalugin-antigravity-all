@@ -1,0 +1,258 @@
+"""Cross-runtime regression checks for review and pre-send findings."""
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "skills/humanizer-ru/scripts"
+sys.path.insert(0, str(SCRIPTS))
+from humanizer_metrics import diff_facts, scan_report
+from humanizer_metrics.mcp_server import TOOLS, call_tool
+
+
+def browser(expression, items):
+    source = """
+      for (const file of ["scan-rules","scan","facts"]) require("./docs/"+file);
+      const items = JSON.parse(require("fs").readFileSync(0,"utf8"));
+      console.log(JSON.stringify(items.map(item => """ + expression + ")));"
+    return json.loads(subprocess.check_output(
+        ["node", "-e", source], input=json.dumps(items), cwd=ROOT, encoding="utf-8"))
+
+
+class EditorialTests(unittest.TestCase):
+    def test_review_matrix(self):
+        path = ROOT / "eval/review-2026-12-12/cases.json"
+        cases = json.loads(path.read_text(encoding="utf-8"))["pairs"]
+        pairs = [[c["before"], c["after"]] for c in cases]
+        observed = browser("humanizerFacts.factsDiff(...item)", pairs)
+        for case, (a,b), js in zip(cases, pairs, observed, strict=True):
+            key = case["id"]
+            with self.subTest(case=key):
+                py = diff_facts(a,b).as_dict()
+                self.assertFalse(py['semantic_verified'])
+                self.assertEqual(py['review'], js['review'])
+                if case["meaning_changed"]:
+                    if key != "stage":
+                        self.assertEqual(py['status'], 'review_required')
+                        if key != "name":
+                            self.assertTrue(any(js[k] for k in ("review", "lost", "added", "claimsAdded", "swapped")))
+                else:
+                    self.assertEqual(py["status"], "no_detected_changes")
+                    self.assertFalse(any(js[k] for k in ("review", "lost", "added", "claimsAdded", "swapped")))
+                if key == "repeat_modal":
+                    self.assertIn("Возврат", py["review"][0])
+                if key == "cause":
+                    self.assertIn("Поэтому",js["review"][0])
+                for item in py["review_spans"]:
+                    self.assertEqual(case[item["side"]][item["start"]:item["end"]], item["text"])
+
+    def test_conditions_and_units(self):
+        rows = [
+            ("Работа займёт 5 дн.", "Работа займёт 5 дней.", False),
+            ("Ждать 6 ч.", "Ждать 6 часов.", False),
+            ("Пауза 7 мин.", "Пауза 7 минут.", False),
+            ("В течение 2 рабочих дней.", "В течение 2 календарных дней.", True),
+            ("Работа займёт 5 дней.", "Работа займёт 5 часов.", True),
+            ("Доставка 5 дней. Ремонт 3 часа.", "Ремонт 3 часа. Доставка 5 дней.", False),
+            ("К 5 минутам.", "К 5 мин.", False),
+            ("Срок, вероятно, изменится.", "Возможно, срок изменится.", False),
+            ("Срок до 8 мая.", "Срок после 8 мая.", True),
+            ("Если заказ готов, заберите его.", "Только если заказ готов, заберите его.", True),
+            ("Срок может измениться.", "Возможно, срок изменится.", False),
+            ("Мы не только проверим, но и исправим.", "Мы проверим и исправим.", False),
+            ("Вернём деньги, если товар неисправен.", "Если товар неисправен, вернём деньги.", False),
+            ("Доставка может занять сутки. Ремонт может занять неделю.",
+             "Ремонт может занять неделю. Доставка займёт сутки.", True),
+            ("Он сказал «не уходи».", "Он сказал «останься».", False),
+            ("Укажите `если`.", "Укажите `только`.", True),
+        ]
+        js = browser("humanizerFacts.factsDiff(item[0], item[1])",rows)
+        for (a,b,warn), j in zip(rows,js,strict=True):
+            with self.subTest(before=a,after=b):
+                f = diff_facts(a,b).as_dict()
+                self.assertEqual(f['status']=="review_required",warn,f)
+                self.assertEqual(any(j[k] for k in ("lost","added","review","claimsAdded","swapped")),warn,j)
+                self.assertEqual(j['review'], f['review'])
+
+    def test_duration_positions(self):
+        prefix = "См. https://example.org и `3 часа`. Срок к "
+        changes = [
+            ("5 дней", "5 часов"), ("5\u00a0дней", "5\u00a0часов"),
+            ("5\u202fдней", "5\u202fминут"), ("5 дням", "5 часам"),
+            ("5 часам", "5 минутам"), ("5 рабочим дням", "5 календарным дням"),
+            ("5\u00a0рабочими\u202fднями", "5 календарными днями"),
+        ]
+        pairs = [[prefix+a, prefix+b] for a,b in changes]
+        for (a,b), (old,new), js in zip(pairs, changes, browser("humanizerFacts.factsDiff(...item)", pairs), strict=True):
+            with self.subTest(old=old, new=new):
+                py = diff_facts(a,b).as_dict()
+                self.assertFalse(py["ok"])
+                self.assertEqual(py["review_spans"], js["review_spans"])
+                self.assertEqual((js["lost"],js["added"]), ([old],[new]))
+                for result in (py,js):
+                    self.assertFalse(result["review"], "lost and added already describe the duration")
+                    self.assertEqual([(h["side"], h["text"]) for h in result["review_spans"]],
+                                     [("before", old), ("after", new)])
+                    for h in result["review_spans"]:
+                        text = a if h["side"] == "before" else b
+                        self.assertEqual(text[h["start"]:h["end"]], h["text"])
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"before"
+            path.write_text(pairs[1][0],encoding="utf-8")
+            result = subprocess.run([sys.executable,str(SCRIPTS/"scan.py"),"-","--before",str(path),
+                                     "--strict","--json"],input=pairs[1][1],capture_output=True,encoding="utf-8")
+            self.assertEqual(result.returncode,2,result.stderr)
+            self.assertEqual(json.loads(result.stdout)["facts"]["status"], "review_required")
+
+    def test_duration_between_code_spans(self):
+        before = "Ссылка `https://example.org`, работа займёт 5 дней. Код `x`."
+        after = before.replace("дней", "часов")
+        js, = browser("humanizerFacts.factsDiff(...item)", [[before, after]])
+        py = diff_facts(before, after).as_dict()
+        for runtime, result in [("js", js), ("py", py)]:
+            with self.subTest(runtime=runtime):
+                self.assertTrue(result["lost"])
+                self.assertTrue(result["added"])
+                self.assertEqual([(h["side"], h["text"]) for h in result["review_spans"]],
+                                 [("before", "5 дней"), ("after", "5 часов")])
+                for h in result["review_spans"]:
+                    text = before if h["side"] == "before" else after
+                    self.assertEqual(text[h["start"]:h["end"]], h["text"])
+
+    def test_probability_positions(self):
+        cues = ["вероятно", "скорее всего", "предположительно"]
+        pairs = [[f"Задержка, {cue}, составит 5 дней.", "Задержка составит 5 дней."] for cue in cues]
+        for (a,b), js in zip(pairs, browser("humanizerFacts.factsDiff(...item)", pairs), strict=True):
+            with self.subTest(before=a):
+                py = diff_facts(a,b).as_dict()
+                self.assertTrue(py["ok"])
+                self.assertEqual(py["review_spans"], js["review_spans"])
+                self.assertEqual(len(py["review_spans"]), 1)
+                hit = py["review_spans"][0]
+                self.assertEqual((hit["side"], hit["text"]), ("before", a[:-1]))
+                self.assertEqual(a[hit["start"]:hit["end"]], hit["text"])
+                self.assertEqual(py["review"], js["review"])
+                self.assertEqual(len(js["review"]), 1)
+                report = call_tool("compare_texts", {"before":a, "after":b})["content"][0]["text"]
+                self.assertNotIn("потеряно: оговорка:", report)
+
+    def test_report_guidance(self):
+        cli = [sys.executable, str(SCRIPTS/"scan.py")]
+        help_text = subprocess.check_output(cli + ["--help"], encoding="utf-8")
+        description = next(t["description"] for t in TOOLS if t["name"] == "compare_texts")
+        for text in (help_text, description):
+            self.assertIn("facts.ok=true", text)
+            self.assertIn("facts.status=review_required", text)
+        for text, action in [("Вот вариант ответа:", "Уберите реплику"),
+                             ("Примечание для редактора:", "Выполните указание")]:
+            self.assertIn(action, subprocess.check_output(cli+["-"], input=text, encoding="utf-8"))
+            self.assertIn(action, call_tool("scan_text", {"text":text})["content"][0]["text"])
+
+    def test_strict_compatibility(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"before"
+            path.write_text("Мы не продаём адреса.",encoding="utf-8")
+            for flags, text, code in [([], "Мы продаём адреса.",0), (["--strict"],"Мы продаём адреса.",2),
+                                       (["--strict"],"Мы не продаём адреса.",0)]:
+                run = subprocess.run([sys.executable,str(SCRIPTS/"scan.py"),"-","--before",str(path),"--json",*flags],
+                                     input=text,capture_output=True,encoding="utf-8")
+                self.assertEqual(run.returncode,code,run.stderr)
+                self.assertTrue(json.loads(run.stdout)["facts"]["ok"])
+
+    def test_invoice_fields(self):
+        invoice = (ROOT / "eval/corpus/modern/sonnet_h_email_invoice.txt").read_text(encoding="utf-8")
+        self.assertEqual(scan_report(invoice).score.score, 75)
+        texts = [invoice, "📮 " + invoice.replace("\n", "\r\n")]
+        for text, js in zip(texts, browser("humanizerScan(item).readiness", texts), strict=True):
+            with self.subTest(crlf="\r\n" in text):
+                fields = list(re.finditer(r"\[[^\[\]\r\n]+\]", text))
+                self.assertEqual(len(fields), 19)
+                py = scan_report(text).readiness
+                for runtime, report in [("py", py), ("js", js)]:
+                    with self.subTest(runtime=runtime):
+                        # JS считает кодовые единицы UTF-16, Python считает символы.
+                        def offset(pos):
+                            return pos if runtime == "py" else len(text[:pos].encode("utf-16-le")) // 2
+                        self.assertEqual(report, [
+                            {"kind": "placeholder", "text": m[0], "start": offset(m.start()), "end": offset(m.end())}
+                            for m in fields
+                        ])
+
+    def test_fields_outside_crlf_fences(self):
+        texts = []
+        for fence in ("~~~", "```"):
+            texts.extend([f"{fence}\r\n[СУММА]\r\n{fence}",
+                          f"{fence}\r\n[СУММА]: /url\r\n{fence}\r\n\r\nЦена [СУММА]"])
+        for text, js in zip(texts, browser("humanizerScan(item).readiness", texts), strict=True):
+            with self.subTest(text=text):
+                expected = [{"kind": "placeholder", "text": "[СУММА]", "start": 32, "end": 39}] if "Цена" in text else []
+                self.assertEqual(scan_report(text).readiness, expected)
+                self.assertEqual(js, expected)
+
+    def test_readiness(self):
+        path = ROOT / "eval/corpus/modern"
+        cases = [
+            ((path / "qwen25_review_reply.txt").read_text(encoding="utf-8"), ["placeholder"] * 4),
+            ((path / "sonnet_h_reply_app.txt").read_text(encoding="utf-8"),
+             ["wrapper", "placeholder", "note", "wrapper"]),
+            ("Добрый день, [Имя] [Фамилия]!", ["placeholder", "placeholder"]),
+            ("[Новая дата] [Контактная информация] [часы работы] [время] [контакт] [Email] [Площадь]",
+             ["placeholder"] * 7),
+            ("За [N] календарных дней или за [X дней / до указанной даты]. "
+             "В [поставках / услугах] придётся [ограничить доступ / приостановить поставки].",
+             ["placeholder"] * 4),
+            ("[7 мая], [6 ноября], [1], [N], a[N] дней, x = [N] + 2, [N] процентов.", []),
+            ("Задача. Срок = [N] дней + 2 дня. Ответ 3 × [N] дней.", []),
+            ("Срок =  [N] дней + 2 дня.\nСрок =\t \u00a0\u202f  [N] дней.", []),
+            ("Срок = ([N] дней + 2 дня) / 3.\nРасчёт 2 × ( ( [N] дней + 1 день) / 3).", []),
+            ("Доставка ([N] дней)\n   - ([N] дней) на возврат", ["placeholder"] * 2),
+            ("   - [N] дней на доставку\n  +   [N] дней на возврат", ["placeholder"] * 2),
+            ("- [N] дней на доставку\n* [N] дней на возврат", ["placeholder"] * 2),
+            ("Погасите долг за [N]\u00a0рабочих\u00a0дней.", ["placeholder"]),
+            ("[слева/справа] [время летит] [первый / второй] [сумма квадратов] [Номер один]", []),
+            ("[приостановить  / передать  ] [услуги/почитать]", []),
+            ("[Сумма](url) [Email][id] [описание][контакт] [Срок][]\n\n[контакт]: https://example.org", []),
+            (" [Имя]: /name\n  [СУММА]: #sum\n   [Email]: contacts.html", []),
+            ("[Сумма]:\n  https://example.org", []),
+            ("Подробнее в [Сумма].\n\n[Сумма]: /prices", []),
+            ('[Имя]: /people "Наши контакты"\n[Сумма]:\n  <https://example.org/a b> (Счёт)\n'
+             "[Контакт]: contacts.html 'Связаться с нами'  \n\n[Имя] [Сумма] [Контакт]", []),
+            ("[Имя]: добрый день!\n\nС уважением, [Имя]: менеджер по продажам.", ["placeholder"] * 2),
+            ("Шаблон письма клиенту\n[Имя]: [Телефон]\nУважаемый [Имя]!", ["placeholder"] * 3),
+            ("[Имя]: ../contacts/phone.html\n\nНайдите в [Имя].", []),
+            ('[Имя]: /people "Наши контакты" и примечание.\n\n[Имя]', ["placeholder"] * 2),
+            ("[НОВАЯ ДАТА].\r\n\r\n  [новая   дата]:\r\n  /date", []),
+            ("[Сумма]\n\n~~~\n[Сумма]: /prices\n~~~", ["placeholder"]),
+            ("Здравствуйте, [Имя]: мы получили ваше письмо. Стоимость [СУММА]: оплатите до пятницы.",
+             ["placeholder"] * 2),
+            ("«[Номер]» [N] дневников\n\n> [Сумма]\n[Email]\n\n~~~\n[Контакты]\n~~~", []),
+            ((path / "gemma3_product_headphones.txt").read_text(encoding="utf-8"), ["placeholder"] * 6),
+            ("[Укажите тип товара] [Добавьте условия доставки]", ["placeholder"] * 2),
+            ("[Укажите адрес](url) [Добавьте описание][id]", []),
+            ("[Имя][id] и [Имя](url)", []),
+            ("🍎 Заполните [Имя] и [Дата].", ["placeholder", "placeholder"]),
+            ("[Имя](https://example.org) и «[Дата]». Если нужно, я помогу.", []),
+            ("В документации ниже пример.\n\n> [Имя]\n\nКод `[Дата]`.\n~~~\n[Имя]\n~~~", []),
+            ("Уберите заметку перед отправкой? Ответ редактору в пятницу.", []),
+        ]
+        results = browser("humanizerScan(item).readiness.map(x => [x.kind, x.text, item.slice(x.start,x.end)])",
+                          [t for t, _ in cases])
+        for (text, expected), js in zip(cases, results, strict=True):
+            with self.subTest(text=text[:60]):
+                sr = scan_report(text).as_dict()
+                hits = sr["readiness"]
+                self.assertEqual([h["kind"] for h in hits], expected)
+                self.assertEqual([[h["kind"], h["text"], text[h["start"]:h["end"]]] for h in hits], js)
+                self.assertTrue(all(v == fragment for _, v, fragment in js))
+        self.assertEqual(scan_report(cases[0][0]).score.score, 90)
+        self.assertIn("Перед отправкой", call_tool("scan_text", {"text":cases[0][0]})["content"][0]["text"])
+        self.assertIn("Перед отправкой", subprocess.check_output(
+            [sys.executable, str(SCRIPTS/"scan.py"), "-"], encoding="utf-8", input="Привет, [Имя]!"))
+
+
+if __name__ == "__main__":
+    unittest.main()

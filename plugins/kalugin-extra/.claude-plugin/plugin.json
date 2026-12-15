@@ -1,0 +1,6 @@
+{
+  "name": "kalugin-extra",
+  "version": "0.1.0",
+  "description": "Доп. скиллы: web-design-guidelines (Vercel, проверка UX и доступности) и telegram (aiogram 3, FSM, вебхуки).",
+  "author": { "name": "Николай Калугин" }
+}

@@ -1,6 +1,6 @@
 ---
 name: ponytail-help
-description: "Quick reference for ponytail levels, skills and commands. One-shot display."
+description: "Quick reference for ponytail levels, skills and commands. One-shot display. Use for /ponytail-help, \"ponytail help\", \"how do I use ponytail\".\n"
 ---
 
 # Ponytail Help
@@ -30,14 +30,45 @@ Level sticks until changed or session end.
 | **ponytail-task-to-pr** | `/ponytail-task-to-pr` | A task in, a reviewed GitHub PR out: code, PR, then review rounds until nothing is left. Runs only when you call it. |
 | **ponytail-help** | `/ponytail-help` | This card. |
 
+In Codex CLI and the IDE extension, invoke skills with `$ponytail`,
+`$ponytail-review`, or `$ponytail-help`. Claude Code and OpenCode use the
+slash-command forms above (OpenCode ships them all as slash commands).
+
 ## Deactivate
 
 Say "stop ponytail" or "normal mode". Resume anytime with `/ponytail`.
 `/ponytail off` also works.
 
-## Default mode (Antigravity)
+## Band (Claude Code)
 
-Уровень `full` включён постоянно через `GEMINI.md` (раздел Ponytail). Сменить уровень на сессию: «ponytail lite» / «ponytail ultra».
+`/ponytail band` hides the band above the prompt, the same command brings it back.
+`/ponytail band on` and `/ponytail band off` set it directly. The level stays.
+`/ponytail band import` adds your past Claude Code sessions (cost, agent time, tokens) to the board.
+
+## Configure Default Mode
+
+Default mode = `full`, auto-active every session. Change it:
+
+**Environment variable** (highest priority):
+```bash
+export PONYTAIL_DEFAULT_MODE=ultra
+```
+
+**Config file** (`~/.config/ponytail/config.json`, Windows: `%APPDATA%\ponytail\config.json`):
+```json
+{ "defaultMode": "lite" }
+```
+
+Set `"off"` to disable auto-activation on session start, activate manually
+with `/ponytail` when wanted.
+
+Resolution: env var > config file > `full`.
+
+## Update
+
+Enable auto-update once: open `/plugin`, go to Marketplaces, pick ponytail, Enable auto-update. Claude Code then pulls new versions at startup (run `/reload-plugins` when it prompts). Manual refresh: `/plugin marketplace update ponytail` then `/reload-plugins`.
+
+If `/plugin` is not recognized, your Claude Code is out of date. Update it (`npm install -g @anthropic-ai/claude-code@latest`, or `brew upgrade claude-code`) and restart. Other hosts use their own update flow.
 
 ## More
 

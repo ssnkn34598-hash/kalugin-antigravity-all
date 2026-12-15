@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>humanizer-ru</title>
+  <script src="theme-boot.js"></script>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="sign" aria-hidden="true">h<i>/</i></span>
+    <span class="brand">humanizer-ru</span>
+    <div class="history" id="history" hidden>
+      <button id="undo" aria-label="Отменить последнее решение" title="Отменить" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-6 6 6 6M3 11h10q7 0 7 8"/></svg>
+      </button>
+      <button id="redo" aria-label="Повторить решение" title="Повторить" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 6 6-6 6M21 11h-10q-7 0-7 8"/></svg>
+      </button>
+    </div>
+    <button id="copy-text" aria-label="Копировать" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2Z M4.7 15.5q-2 0-2-2V5q0-2 2-2H14q2 0 2 2"/></svg>
+      <span>Копировать</span>
+    </button>
+    <button id="more" aria-label="Ещё" title="Ещё" aria-haspopup="dialog" aria-controls="tools">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3.6" d="M4 12h.1M12 12h.1M20 12h.1"/></svg>
+    </button>
+  </header>
+  <p id="status" class="visually-hidden" role="status" aria-atomic="true"></p>
+
+  <div id="cleanup" hidden>
+    <span role="alert" id="cleanup-error"></span>
+    <button id="retry-transfer">Повторить</button>
+  </div>
+  <main id="edit">
+    <div class="summary">
+      <label for="text">Текст для проверки</label>
+      <button id="example">Показать пример</button>
+      <button id="cancel-edit" hidden>К правкам</button>
+    </div>
+    <textarea class="manuscript" id="text" spellcheck="false" placeholder="Вставьте письмо, пост или статью"></textarea>
+    <p id="run-hint" role="alert" hidden>Сначала вставьте текст в поле выше.</p>
+    <div class="startbar">
+      <div class="row" id="meta">
+        <label id="genre-box">
+          <span class="visually-hidden">Жанр</span>
+          <select id="genre" title="Жанр текста">
+            <option value="">Блог, маркетинг</option>
+            <option value="news">Новости</option>
+            <option value="academic">Научный</option>
+            <option value="legal">Юридический</option>
+            <option value="fiction">Художественный</option>
+          </select>
+        </label>
+        <span id="count" class="num">0 слов</span>
+        <button id="clear" hidden>Очистить</button>
+      </div>
+      <button class="primary" id="run">Проверить текст <span class="kbd-hint" aria-hidden="true">Ctrl Enter</span></button>
+      <p class="privacy">Текст остаётся в браузере</p>
+    </div>
+  </main>
+
+  <main id="result" hidden>
+    <div class="summary">
+      <div id="findings"></div>
+      <button id="why-toggle" title="Как считается балл" aria-haspopup="dialog">
+        <span class="progress"></span><span class="rating">Стиль</span>
+        <span class="num"><b id="score"></b>/100</span>
+      </button>
+    </div>
+    <div class="manuscript" id="marked" role="region" aria-label="Текст с замечаниями" tabindex="0"></div>
+    <section id="desk" aria-labelledby="rule">
+      <div class="row">
+        <div id="kind"></div>
+        <button id="to-group" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
+          К группе
+        </button>
+        <div id="steer">
+          <button id="prev" aria-label="Предыдущее замечание" title="Предыдущее (←)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
+          </button>
+          <span id="counter"></span>
+          <button id="next-f" aria-label="Следующее замечание" title="Следующее (→)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg>
+          </button>
+        </div>
+      </div>
+      <h2 id="rule"></h2>
+      <p id="todo"></p>
+      <div class="buttons">
+        <button class="primary" id="apply"></button>
+        <button class="plainbtn" id="keep">Оставить</button>
+        <button id="original" title="Показать исходный текст" aria-label="Оригинал">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12ZM15.2 12a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 1 1 6.4 0Z"/></svg>
+          <span>Оригинал</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="places" aria-labelledby="places-title">
+    <div class="row dialog-head">
+      <h2 id="places-title"></h2>
+      <button id="close-places" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <ol id="place-list"></ol>
+  </dialog>
+
+  <dialog id="tools" aria-labelledby="tools-title">
+    <div class="row dialog-head">
+      <button id="back" aria-label="К меню" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
+      </button>
+      <h2 id="tools-title">Ещё</h2>
+      <button id="close-tools" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="tool-content">
+      <section id="options">
+        <div id="editor-options">
+          <button id="edit-btn">Редактировать текст</button>
+          <button id="details">Перед отправкой и причины оценки</button>
+          <button id="cmp-toggle">Проверить исправленный текст</button>
+          <button id="new-btn">Новый текст</button>
+        </div>
+        <button id="to-tab" hidden>Во вкладке <span aria-hidden="true">↗</span></button>
+        <div class="row" id="preferences"><span>Жанр</span></div>
+        <div class="row">Тема
+          <div class="theme" role="group" aria-label="Тема">
+            <button data-theme-set="auto" aria-pressed="true">Авто</button>
+            <button data-theme-set="light" aria-pressed="false">Светлая</button>
+            <button data-theme-set="dark" aria-pressed="false">Тёмная</button>
+          </div>
+        </div>
+        <p>На сайте выделите текст, нажмите правую кнопку мыши и выберите «Проверить на шаблонные обороты».</p>
+        <p class="row">
+          <a href="https://humanizer-ru.aifrontier.tech/" target="_blank" rel="noopener">Сайт и скилл</a>
+          <a href="https://github.com/ilyautov/humanizer-ru" target="_blank" rel="noopener">GitHub</a>
+          <span id="version" class="num"></span>
+        </p>
+      </section>
+      <section id="why" hidden>
+        <section id="popup-readiness" class="editor-readiness" hidden></section>
+        <h3 id="why-sum"></h3>
+        <p>Чем выше балл, тем меньше шаблонов. По этому числу нельзя определить, кто написал текст.</p>
+        <p>До 60 баллов шаблонов много, от 60 до 84 есть что поправить, от 85 до 100 маркеров мало.</p>
+        <ul id="pens"></ul>
+        <p id="genre-note"></p>
+        <p id="notes"></p>
+        <p id="unmeasured"></p>
+      </section>
+      <section id="cmp" hidden>
+        <label for="after">Вставьте исправленный текст</label>
+        <textarea id="after" spellcheck="false" placeholder="Сравним с текущей версией"></textarea>
+        <div id="cmp-out" hidden></div>
+      </section>
+    </div>
+    <p id="notice" role="status"></p>
+    <div id="exports">
+      <button id="copy">Скопировать отчёт</button>
+      <button id="prompt">Скопировать задание для чат-бота</button>
+    </div>
+  </dialog>
+  <dialog id="fallback" aria-labelledby="failure">
+    <h2 id="failure">Не удалось скопировать</h2>
+    <label for="plain">Скопируйте выделенный текст вручную.</label>
+    <textarea id="plain" readonly></textarea>
+    <form method="dialog"><button class="primary">Закрыть</button></form>
+  </dialog>
+
+  <script src="vendor/scan-rules.js"></script>
+  <script src="vendor/scan.js"></script>
+  <script src="vendor/facts.js"></script>
+  <script src="vendor/hints.js"></script>
+  <script src="editor.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
